@@ -5,6 +5,13 @@ import {
   ChevronRight,
   LayoutDashboard,
   List,
+  ListFilter,
+  CircleDashed,
+  CircleCheck,
+  CircleAlert,
+  MessageSquare,
+  Pin,
+  ChevronDown,
   Plus,
   Search,
   Trees,
@@ -121,11 +128,12 @@ function SearchBox({
 }) {
   const gt = useGT();
   return (
-    <label className={styles["ds-search"]}>
+    <div className={styles["ds-search"]}>
       <Search size={15} />
       <input
         aria-label={gt`Find threads`}
-        placeholder={gt`Thread, project, branch or PR`}
+        placeholder={gt`Find threads`}
+        aria-description={gt`Thread, project, branch or PR`}
         value={value}
         onChange={(e) => set(e.target.value)}
         onKeyDown={(e) => {
@@ -138,34 +146,46 @@ function SearchBox({
           <X size={15} />
         </button>
       )}
-    </label>
+    </div>
   );
 }
+const laneIcons = [
+  CircleAlert,
+  CircleDashed,
+  PullRequestGlyph.pullRequest,
+  MessageSquare,
+  CircleCheck,
+];
+
 function Entry({ row, active, onClick }: { row: Row; active: boolean; onClick: () => void }) {
+  const gt = useGT();
   const { t, lane, project, machine, status, time } = row;
+  const Icon = laneIcons[lane] ?? MessageSquare;
+  const pr = t.pullRequests.find((p) => p.snapshot?.state === "open") ?? t.pullRequests[0];
+  const context = [project === "No project" || project === "Unlisted" ? "" : project, machine]
+    .filter(Boolean)
+    .join(" · ");
   return (
-    <button
-      className={styles["ds-entry"]}
-      data-lane={lane}
-      aria-pressed={active}
-      onClick={onClick}
-      aria-label={t.title}
-    >
-      <span>
-        <i />
-        {project}
-        <time>{time}</time>
+    <button className={styles["ds-entry"]} data-lane={lane} aria-pressed={active} onClick={onClick}>
+      <span className={styles["ds-title"]}>
+        {t.pinnedAt && <Pin size={13} />}
+        <strong>{t.title}</strong>
+        <time dateTime={t.updatedAt}>{time}</time>
       </span>
-      <strong>
-        {t.pinnedAt ? "★ " : ""}
-        {t.title}
-      </strong>
       <small>
-        {machine} · {status}
-        {t.runningSubagentCount ? " · " + t.runningSubagentCount + " running" : ""}
-        {t.pullRequests.length > 0 && (
+        <span className={styles["ds-state"]}>
+          <Icon size={13} />
+          {status}
+        </span>
+        <span className={styles["ds-context"]}>{context}</span>
+        {!!t.runningSubagentCount && (
           <b>
-            <PullRequestGlyph.pullRequest size={12} />#{t.pullRequests[0]?.number}
+            {t.runningSubagentCount} {gt`running`}
+          </b>
+        )}
+        {pr && (
+          <b>
+            <PullRequestGlyph.pullRequest size={12} />#{pr.number}
           </b>
         )}
       </small>
@@ -220,7 +240,7 @@ export function DispatchQueue() {
         return (
           <section key={g}>
             <h3>
-              {g}
+              {g === "Needs you" ? gt`Needs you` : g}
               <span>{list.length}</span>
             </h3>
             {list.slice(0, limit).map((r) => (
@@ -258,6 +278,7 @@ export function Dispatch() {
   const [limit, more] = useState(60);
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
+  const filters = ["Active", gt`Needs you`, ...groups.slice(1)];
   const scoped = rows.filter(
     (r) => (!env || r.t.environmentId === env) && r.index.includes(q.trim().toLowerCase()),
   );
@@ -324,34 +345,41 @@ export function Dispatch() {
           </button>
         </div>
         {error && <p role="alert">{error}</p>}
-        <nav>
-          {["Active", ...groups].map((g, i) => (
-            <button
-              key={g}
-              data-lane={i - 1}
-              aria-pressed={lane === i - 1}
-              onClick={() => {
-                setLane(i - 1);
-                more(60);
-              }}
-            >
-              {g}
-              <b>{scoped.filter((r) => (i === 0 ? r.lane !== 4 : r.lane === i - 1)).length}</b>
-            </button>
-          ))}
-        </nav>
         <div className={styles["ds-grid"]}>
           <div className={styles["ds-list"]}>
-            <SearchBox
-              value={q}
-              set={(v) => {
-                setQ(v);
-                select("");
-              }}
-              enter={() => {
-                if (current) open(current);
-              }}
-            />
+            <div className={styles["ds-tools"]}>
+              <SearchBox
+                value={q}
+                set={(v) => {
+                  setQ(v);
+                  select("");
+                }}
+                enter={() => {
+                  if (current) open(current);
+                }}
+              />
+              <label className={styles["ds-filter"]}>
+                <ListFilter size={14} />
+                {filters[lane + 1]}
+                <ChevronDown size={12} />
+                <select
+                  aria-label={gt`Filter by state`}
+                  value={lane}
+                  onChange={(e) => {
+                    setLane(Number(e.target.value));
+                    more(60);
+                    select("");
+                  }}
+                >
+                  {filters.map((g, i) => (
+                    <option key={g} value={i - 1}>
+                      {g} (
+                      {scoped.filter((r) => (i === 0 ? r.lane !== 4 : r.lane === i - 1)).length})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
             {filtered.slice(0, limit).map((r) => (
               <Entry key={r.key} row={r} active={current === r} onClick={() => select(r.key)} />
             ))}
@@ -430,59 +458,5 @@ export function Dispatch() {
         </div>
       </div>
     </SidebarInset>
-  );
-}
-
-export function ThreadDeck({ thread }: { thread: EnvironmentThreadShell }) {
-  const gt = useGT();
-  const { rows } = useDesk();
-  const open = useOpen();
-  const router = useRouter();
-  const others = rows.filter(
-    ({ t }) => t.id !== thread.id || t.environmentId !== thread.environmentId,
-  );
-  const family = others.filter(
-    ({ t }) =>
-      (t.environmentId === thread.environmentId &&
-        t.lineage.rootThreadId === thread.lineage.rootThreadId) ||
-      (t.delegatedFrom?.threadId === thread.id &&
-        t.delegatedFrom.environmentId === thread.environmentId) ||
-      (thread.delegatedFrom?.threadId === t.id &&
-        thread.delegatedFrom.environmentId === t.environmentId),
-  );
-  const urgent = others.filter((r) => r.lane === 0);
-  const deck = [
-    ...new Set([
-      ...family,
-      ...others.filter((r) => r.t.pinnedAt),
-      ...others.filter((r) => r.lane === 1),
-    ]),
-  ].slice(0, 8);
-  return (
-    <div className={styles["ds-deck"]}>
-      <button onClick={() => void router.navigate({ to: "/dispatch" })}>
-        <LayoutDashboard size={14} />
-        {gt`Dispatch`}
-      </button>
-      {urgent[0] && (
-        <button
-          className={styles["ds-urgent"]}
-          aria-label={urgent[0].t.title}
-          onClick={() => {
-            if (urgent[0]) open(urgent[0]);
-          }}
-        >
-          {gt`Needs you`} ({urgent.length}) <ChevronRight size={13} />
-        </button>
-      )}
-      {deck.map((r) => (
-        <button key={r.key} onClick={() => open(r)} aria-label={r.machine + " · " + r.t.title}>
-          <span>
-            {family.includes(r) ? "↳ " : r.t.pinnedAt ? "★ " : "◉ "}
-            {r.t.title}
-          </span>
-        </button>
-      ))}
-    </div>
   );
 }
