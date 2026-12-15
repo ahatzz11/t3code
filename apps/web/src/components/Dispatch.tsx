@@ -19,9 +19,10 @@ import {
 } from "lucide-react";
 import { scopeThreadRef, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { resolveThreadListStatus } from "@t3tools/client-runtime/state/thread-status";
+import { isShownUnderParent } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useEnvironmentIdentities } from "../state/environments";
-import { useProjects, useQuietThreadShells } from "../state/entities";
+import { useDelegatedUnderParent, useProjects, useQuietThreadShells } from "../state/entities";
 import { buildThreadRouteParams } from "../threadRoutes";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useNewThreadHandler } from "../hooks/useHandleNewThread";
@@ -43,9 +44,10 @@ function classify(t: EnvironmentThreadShell, now: number) {
       p.watch?.conflicting ||
       p.watch?.awaitingApproval?.length,
   );
-  const quiet = t.settledAt || (t.snoozedUntil && Date.parse(t.snoozedUntil) > now);
+  const settled = t.settledOverride === "settled";
+  const quiet = settled || (t.snoozedUntil && Date.parse(t.snoozedUntil) > now);
   if (["approval", "input", "action", "request"].includes(status)) return { lane: 0, status };
-  if (quiet) return { lane: 4, status: t.settledAt ? "settled" : "snoozed" };
+  if (quiet) return { lane: 4, status: settled ? "settled" : "snoozed" };
   if (broken || status === "failed" || status === "limited" || t.hasActionableProposedPlan)
     return { lane: 0, status: broken ? "Check PR" : t.hasActionableProposedPlan ? "Plan" : status };
   if (
@@ -62,10 +64,19 @@ function useDesk() {
   const projects = useProjects();
   const envs = useEnvironmentIdentities();
   const threads = useQuietThreadShells();
+  const underParent = useDelegatedUnderParent();
   const names = new Map(projects.map((p) => [p.environmentId + ":" + p.id, p.title]));
   const machines = new Map(envs.map((e) => [e.environmentId, e.label]));
   const rows = threads
-    .filter((t) => !t.archivedAt)
+    .filter(
+      (t) =>
+        !t.archivedAt &&
+        !isShownUnderParent(
+          { environmentId: t.environmentId, threadId: t.id },
+          t.lineage,
+          underParent,
+        ),
+    )
     .map((t) => {
       const project = names.get(t.environmentId + ":" + t.projectId) ?? "Unlisted";
       const machine = machines.get(t.environmentId) ?? t.environmentId.slice(0, 8);
