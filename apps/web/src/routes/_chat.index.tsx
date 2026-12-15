@@ -1,3 +1,4 @@
+import { Dispatch } from "../components/Dispatch";
 import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
@@ -26,12 +27,13 @@ function ChatIndexRouteView() {
   const { authGateState } = Route.useRouteContext();
   const { environments, isReady } = useEnvironments();
 
+  const threads = useVisibleThreadShells();
   if (authGateState.status === "hosted-static") {
     if (!isReady) return null;
     if (environments.length === 0) return <HostedEmptyState />;
   }
 
-  return <IndexDraftLanding />;
+  return threads.some((thread) => !thread.archivedAt) ? <Dispatch /> : <IndexDraftLanding />;
 }
 
 function IndexDraftLanding() {
